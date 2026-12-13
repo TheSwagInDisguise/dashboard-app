@@ -75,8 +75,23 @@ jobs:
       - name: Build signed release APK
         run: flutter build apk --release
 
-      - name: Publish GitHub Release
+      - name: Check commit is on the default branch (releases are main-only)
+        id: mainline
         if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.repository.default_branch || 'main' }}
+        run: |
+          SHA=$(git rev-parse HEAD 2>/dev/null || echo "$GITHUB_SHA")
+          STATUS=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...$SHA" --jq .status 2>/dev/null || echo unknown)
+          if [ "$STATUS" = identical ] || [ "$STATUS" = behind ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::$SHA is not on $BASE (compare: $STATUS); not publishing a release."
+          fi
+      - name: Publish GitHub Release
+        if: steps.mainline.outputs.ok == 'true' && (startsWith(github.ref, 'refs/tags/'))
         uses: softprops/action-gh-release@v2
         with:
           name: DayDeck ${{ github.ref_name }}
@@ -89,7 +104,7 @@ jobs:
         with:
           name: daydeck-apk
           path: build/app/outputs/flutter-apk/app-release.apk
-          retention-days: 14
+          retention-days: 1
 
   build-ios:
     # Produces an UNSIGNED .ipa (Payload/Runner.app zipped). No Apple signing
@@ -136,10 +151,25 @@ jobs:
         with:
           name: daydeck-unsigned-ipa
           path: DayDeck-unsigned.ipa
-          retention-days: 90
+          retention-days: 1
 
-      - name: Attach unsigned IPA to Release
+      - name: Check commit is on the default branch (releases are main-only)
+        id: mainline
         if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.repository.default_branch || 'main' }}
+        run: |
+          SHA=$(git rev-parse HEAD 2>/dev/null || echo "$GITHUB_SHA")
+          STATUS=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...$SHA" --jq .status 2>/dev/null || echo unknown)
+          if [ "$STATUS" = identical ] || [ "$STATUS" = behind ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::$SHA is not on $BASE (compare: $STATUS); not publishing a release."
+          fi
+      - name: Attach unsigned IPA to Release
+        if: steps.mainline.outputs.ok == 'true' && (startsWith(github.ref, 'refs/tags/'))
         uses: softprops/action-gh-release@v2
         with:
           name: DayDeck ${{ github.ref_name }}
